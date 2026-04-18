@@ -1,4 +1,5 @@
 import mysql.connector
+import bcrypt
 
 # ------------------ ABSTRACTION ------------------
 class Database:
@@ -24,27 +25,33 @@ class Database:
 class User(Database):
     def __init__(self):
         super().__init__()
-        self.__current_user_id = None   # private variable
+        self.__current_user_id = None
 
     def register(self, username, password):
         try:
+            hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt())
+
             query = "INSERT INTO users (username, password) VALUES (%s, %s)"
-            self.execute(query, (username, password))
+            self.execute(query, (username, hashed))
+
             print("Registration successful!")
         except:
             print("Username already exists!")
 
     def login(self, username, password):
-        query = "SELECT id FROM users WHERE username=%s AND password=%s"
-        result = self.fetch(query, (username, password))
+        query = "SELECT id, password FROM users WHERE username=%s"
+        result = self.fetch(query, (username,))
 
         if result:
-            self.__current_user_id = result[0][0]
-            print("Login successful!")
-            return True
-        else:
-            print("Invalid credentials!")
-            return False
+            user_id, stored_password = result[0]
+
+            if bcrypt.checkpw(password.encode(), stored_password):
+                self.__current_user_id = user_id
+                print("Login successful!")
+                return True
+
+        print("Invalid credentials!")
+        return False
 
     def get_user_id(self):
         return self.__current_user_id
@@ -64,15 +71,26 @@ class ContactBook(User):
         query = "SELECT name, phone, email FROM contacts WHERE user_id=%s"
         contacts = self.fetch(query, (self.get_user_id(),))
 
-        for c in contacts:
-            self.display_contact(c)
+        if contacts:
+            for c in contacts:
+                self.display_contact(c)
+        else:
+            print("No contacts found.")
 
-    def search_contact(self, name):
-        query = "SELECT name, phone, email FROM contacts WHERE user_id=%s AND name LIKE %s"
-        contacts = self.fetch(query, (self.get_user_id(), '%' + name + '%'))
+    def search_contact(self, keyword):
+        query = """
+        SELECT name, phone, email FROM contacts
+        WHERE user_id=%s AND (name LIKE %s OR phone LIKE %s OR email LIKE %s)
+        """
+        value = '%' + keyword + '%'
 
-        for c in contacts:
-            self.display_contact(c)
+        contacts = self.fetch(query, (self.get_user_id(), value, value, value))
+
+        if contacts:
+            for c in contacts:
+                self.display_contact(c)
+        else:
+            print("No matching contacts found.")
 
     def delete_contact(self, name):
         query = "DELETE FROM contacts WHERE user_id=%s AND name=%s"
@@ -86,7 +104,7 @@ class AdvancedContactBook(ContactBook):
         print(f"Name: {contact[0]}, Phone: {contact[1]}, Email: {contact[2]}")
 
 
-# ------------------ MAIN PROGRAM ------------------
+# ------------------ MAIN ------------------
 def main():
     app = AdvancedContactBook()
 
@@ -118,8 +136,8 @@ def main():
                         app.view_contacts()
 
                     elif ch == "3":
-                        name = input("Search: ")
-                        app.search_contact(name)
+                        key = input("Enter name/phone/email: ")
+                        app.search_contact(key)
 
                     elif ch == "4":
                         name = input("Delete name: ")
